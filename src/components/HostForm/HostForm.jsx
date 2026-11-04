@@ -6,7 +6,42 @@ import { MobileTopBar } from '../Mobile/MobileScreen';
 import { ColorSwatches } from '../ColorPicker/ColorPicker';
 import { validColor } from '../HostList/hostColor';
 import BackgroundSessions from '../Keeper/BackgroundSessions';
+import { writeText } from '../Terminal/clipboardPaste';
 import './HostForm.css';
+
+/* A copy button inside a field: hostname, username and password can be
+   copied with one click (the field itself stays selectable for Ctrl+C). */
+function CopyButton({ value, label }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    if (!value) return;
+    try { await writeText(String(value)); } catch (_) { return; }
+    setCopied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1400);
+  };
+  return (
+    <button
+      type="button"
+      className={`host-form-copy${copied ? ' copied' : ''}`}
+      onClick={copy}
+      disabled={!value}
+      title={copied ? 'Copied' : `Copy ${label}`}
+      aria-label={`Copy ${label}`}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        {copied ? <polyline points="20 6 9 17 4 12" /> : (
+          <>
+            <rect x="9" y="9" width="13" height="13" rx="2" />
+            <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+          </>
+        )}
+      </svg>
+    </button>
+  );
+}
 
 /* host.keepSessions: 'on' | 'off' | null (= Settings → Terminal) */
 const keepValue = (v) => (v === 'on' || v === 'off' ? v : 'inherit');
@@ -187,12 +222,15 @@ export default function HostForm() {
           <div className="host-form-row">
             <div className="host-form-group" style={{ flex: 3 }}>
               <label>Hostname</label>
-              <input
-                type="text"
-                placeholder="192.168.1.1 or example.com"
-                value={form.hostname}
-                onChange={e => updateField('hostname', e.target.value)}
-              />
+              <div className="host-form-copyable">
+                <input
+                  type="text"
+                  placeholder="192.168.1.1 or example.com"
+                  value={form.hostname}
+                  onChange={e => updateField('hostname', e.target.value)}
+                />
+                <CopyButton value={form.hostname} label="hostname" />
+              </div>
               {errors.hostname && <span className="host-form-error">{errors.hostname}</span>}
             </div>
             <div className="host-form-group" style={{ flex: 1 }}>
@@ -211,12 +249,15 @@ export default function HostForm() {
 
           <div className="host-form-group">
             <label>Username</label>
-            <input
-              type="text"
-              placeholder="root"
-              value={form.username}
-              onChange={e => updateField('username', e.target.value)}
-            />
+            <div className="host-form-copyable">
+              <input
+                type="text"
+                placeholder="root"
+                value={form.username}
+                onChange={e => updateField('username', e.target.value)}
+              />
+              <CopyButton value={form.username} label="username" />
+            </div>
             {errors.username && <span className="host-form-error">{errors.username}</span>}
           </div>
 
@@ -248,10 +289,13 @@ export default function HostForm() {
                   value={form.password}
                   onChange={e => updateField('password', e.target.value)}
                 />
+                <CopyButton value={form.password} label="password" />
                 <button
                   className="host-form-password-toggle"
                   onClick={() => setShowPassword(!showPassword)}
                   type="button"
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     {showPassword ? (

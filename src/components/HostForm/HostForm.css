@@ -137,7 +137,51 @@
 }
 
 .host-form-password input {
+  padding-right: 72px;
+}
+
+/* Fields with a copy button; text in every field is selectable (the app
+   body is user-select: none) */
+.host-form-body input,
+.host-form-body textarea {
+  user-select: text;
+}
+.host-form-copyable {
+  position: relative;
+}
+.host-form-copyable input {
   padding-right: 40px;
+}
+.host-form-copy {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  border-radius: var(--radius-sm);
+  transition: color var(--transition-base);
+}
+.host-form-password .host-form-copy {
+  right: 38px;
+}
+.host-form-copy:hover:not(:disabled) {
+  color: var(--text-secondary);
+}
+.host-form-copy:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.host-form-copy.copied {
+  color: var(--color-success);
+}
+.host-form-copy svg {
+  width: 14px;
+  height: 14px;
 }
 
 .host-form-password-toggle {
