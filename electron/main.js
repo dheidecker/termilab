@@ -69,6 +69,7 @@ const hostKeyService = require('./services/host-key-service');
 const connectionLogService = require('./services/connection-log-service');
 const workspaceService = require('./services/workspace-service');
 const agentService = require('./agent/agent-service');
+const singleInstance = require('./single-instance');
 const remoteAccess = require('./web/remote-access');
 
 // Every open window (keeps them from being garbage collected). Several since
@@ -531,11 +532,52 @@ app.on('will-quit', () => {
    The updater relaunch is unaffected: its waiter starts the new instance
    only after this process has exited (and released the lock). */
 const isDevRun = !!process.env.VITE_DEV_SERVER_URL;
-const primaryInstance = (isDevRun && !devSeparate) || app.requestSingleInstanceLock();
+const lockExempt = isDevRun && !devSeparate;
+/* let: a launch that got the lock can still find another Termilab on this
+   userData (standDownIfOtherInstance) and turn into a second instance. */
+let primaryInstance = lockExempt || app.requestSingleInstanceLock();
 if (!primaryInstance) {
   app.quit();
 } else {
   app.on('second-instance', () => onSecondInstance());
+  /* A later launch that slipped past a lost lock asks over the agent socket */
+  agentService.onShow = () => onSecondInstance();
+}
+
+/**
+ * The lock can be lost while we run: tmp cleaners delete the files it points
+ * to (electron/single-instance.js), and the next launch then gets the lock
+ * too. So the primary also asks the agent socket of its userData: a Termilab
+ * that answers there is already running. It is asked to come forward and this
+ * one quits before creating any window or service (and, as a second instance,
+ * never writes the workspace). Resolves true when this launch stands down.
+ */
+async function standDownIfOtherInstance() {
+  if (lockExempt) return false;
+  let other = null;
+  try {
+    other = await singleInstance.otherInstance({ userDataDir: app.getPath('userData') });
+  } catch (err) {
+    console.error('[Main] Could not check for another Termilab:', err.message);
+  }
+  if (!other) return false;
+  primaryInstance = false;
+  console.log(`[Main] Termilab is already running${other.pid ? ` (pid ${other.pid})` : ''} on this userData; ${other.shown ? 'brought it forward' : `it did not come forward (${other.error || 'no answer'})`}. Quitting.`);
+  if (!other.shown) {
+    /* An older Termilab does not know app.show: say so instead of vanishing */
+    try {
+      await dialog.showMessageBox({
+        type: 'info',
+        title: 'Termilab',
+        message: 'Termilab is already running',
+        detail: `Another Termilab${other.pid ? ` (process ${other.pid})` : ''} is already open with your data, but it did not bring its window forward. `
+          + 'Quit it (Settings → Quit Termilab, or end that process) and open Termilab again.',
+        buttons: ['OK'],
+      });
+    } catch (_) { /* no dialog: quit anyway */ }
+  }
+  app.quit();
+  return true;
 }
 
 /** Another launch: bring this instance forward (a fresh window if none is open). */
@@ -551,6 +593,9 @@ function onSecondInstance() {
 
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
+  if (await standDownIfOtherInstance()) return;
+  /* Keep the lock's temp files from looking old to tmpfiles (single-instance.js) */
+  if (!lockExempt) singleInstance.keepSingletonFresh(app.getPath('userData'));
   setupMenu();
   /* The windows of the last run (workspace-service.js), each where it was and
      with its tabs to recreate; or one fresh window. Never blocks the launch. */

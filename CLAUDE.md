@@ -149,6 +149,15 @@ PC's tabs and sessions. Code in `electron/web/`; browser bundle from `vite.web.c
   `mirror:report`), not the browser's own scan.
 - Approvals (destructive agent commands, new host keys) go to every client; first answer wins.
 
+### One Termilab per userData
+
+`app.requestSingleInstanceLock()` is not enough on Linux: its `SingletonSocket`/`SingletonCookie` live in
+`/tmp/scoped_dir*/`, and systemd-tmpfiles deletes them after 30 days untouched, so a later launch takes the
+lock and runs a second main on the same userData (web mirror and MCP stay with the old one). So the primary
+also probes `<userData>/agent.sock` at startup (`electron/single-instance.js`): a Termilab answering there gets
+agent op `app.show` and this launch quits before any window. The primary also touches those temp files every
+6 h. POSIX only (the Windows pipe is per user, not per userData). Checks: `TERMILAB_CHECK_ONLY=SI`.
+
 ### Build pipeline quirk
 
 `vite.config.js` builds `electron/main.js` and `electron/preload.js` into `dist-electron/`, but

@@ -63,6 +63,9 @@
  *     tailscale falso (TERMILAB_TAILSCALE_BIN) por cada estado, Funnel y puerto
  *     ajeno rechazados, operator, serve en primer plano que muere con Termilab,
  *     nunca `serve reset`. Solo esta seccion: TERMILAB_CHECK_ONLY=TS.
+ *  18. UNA SOLA TERMILAB POR userData (SI*, scripts/lib/check-singleton.js):
+ *     candado de Chromium perdido (tmpfiles) -> la segunda pregunta en agent.sock,
+ *     pide app.show y sale; refresco de SingletonSocket/Cookie. TERMILAB_CHECK_ONLY=SI.
  *
  * No abre Electron ni toca el servidor real. No necesita red.
  */
@@ -1519,6 +1522,14 @@ async function main() {
     process.exit(failures ? 1 : 0);
   }
 
+  // TERMILAB_CHECK_ONLY=SI: solo el grafo + una sola Termilab por userData aunque se pierda el candado
+  if (process.env.TERMILAB_CHECK_ONLY === 'SI') {
+    await require('./lib/check-singleton').seccionSingleton({ check, ROOT });
+    console.log(results.join('\n'));
+    console.log(failures ? `\n${failures} comprobacion(es) fallidas` : '\nTodo en verde (solo SI)');
+    process.exit(failures ? 1 : 0);
+  }
+
   // TERMILAB_CHECK_ONLY=KP: solo el grafo + la seccion KP (iterar sobre el keeper)
   if (process.env.TERMILAB_CHECK_ONLY === 'KP') {
     await require('./lib/check-keeper').seccionKeeper({ check, ROOT, handlers });
@@ -1580,6 +1591,8 @@ async function main() {
   // KB: binarios de termilab-keeper que viajan en los paquetes.
   await require('./lib/check-keeper-files').seccionKeeperFiles({ check, ROOT });
   await require('./lib/check-main-lifecycle').seccionCicloVida({ check, ROOT });
+  // SI: otra Termilab en el agent.sock aunque el candado de Chromium se perdiera
+  await require('./lib/check-singleton').seccionSingleton({ check, ROOT });
 
   const cryptoService = require(path.join(ROOT, 'electron', 'services', 'crypto-service.js'));
   const storeService = require(path.join(ROOT, 'electron', 'services', 'store-service.js'));

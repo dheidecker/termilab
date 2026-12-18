@@ -142,6 +142,7 @@ class AgentService {
     /** session_id -> shell entry */
     this.shells = new Map();
     this.broadcast = null;      // (channel, data) => void, set by ipc-handlers
+    this.onShow = null;         // () => void, set by main.js: bring a window forward (app.show)
     this.approver = approvals;  // ask({client, host, tool, command, category, ...}) -> {approved, reason}
     this.talk = agentTalk;      // agent to agent messages (agent-talk.js); ipc-handlers wires it
     this.idleMs = IDLE_MS;
@@ -316,6 +317,12 @@ class AgentService {
     if (!params || typeof params !== 'object') params = {};
     switch (method) {
       case 'hello': return { app: 'termilab', pid: process.pid, platform: process.platform };
+      /* A second launch on this userData (electron/single-instance.js) asks this one to
+         come forward, then quits. Same as Electron's second-instance; grants nothing else. */
+      case 'app.show':
+        if (typeof this.onShow !== 'function') return fail('This Termilab cannot show a window.', 'unsupported');
+        this.onShow();
+        return { shown: true, pid: process.pid };
       case 'list_hosts': return this.listHosts();
       case 'run_command': return this.runCommand(params, ctx);
       case 'open_shell': return this.openShell(params);
