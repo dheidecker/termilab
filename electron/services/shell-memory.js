@@ -98,6 +98,9 @@ const pidAlive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
 };
 
+/* A registry file that outlived its Claude: the pid is another process now */
+const isReused = (r, own) => !!r.startedAt && own.created > r.startedAt + 1000;
+
 class ShellMemory {
   constructor({ enabled = process.platform === 'win32', configDir = null, table = processTable, alive = pidAlive, pollMs = POLL_MS } = {}) {
     this.enabled = enabled;
@@ -261,6 +264,28 @@ class ShellMemory {
     }
   }
 
+  /**
+   * Is conversation `id` open in a Claude Code that runs now, and where?
+   * shells() → [{pid, ...}], every shell of ours: → null (not running) or
+   * {running: true, shell: the entry it runs under, null if not ours}
+   */
+  async whereIs(id, shells) {
+    if (!this.enabled || !ID_RE.test(String(id || ''))) return null;
+    const open = (await this._registry()).filter(r => r.id === id);
+    if (!open.length) return null;
+    const [table, list] = await Promise.all([this._table(), shells()]);
+    const byPid = new Map(list.filter(s => s.pid > 0).map(s => [s.pid, s]));
+    let running = false;
+    for (const r of open) {
+      const own = table.get(r.pid);
+      if (!own || isReused(r, own)) continue;
+      running = true;
+      const up = shellAbove(r.pid, table, new Set(byPid.keys()));
+      if (up) return { running, shell: byPid.get(up.shell) };
+    }
+    return running ? { running, shell: null } : null;
+  }
+
   async _locate(list) {
     let table;
     try { table = await this._table(); } catch (err) {
@@ -274,9 +299,7 @@ class ShellMemory {
     for (const r of list) {
       const own = table.get(r.pid);
       if (!own) continue;
-      /* Its file outlived it and the pid is another process now */
-      const reused = r.startedAt && own.created > r.startedAt + 1000;
-      const up = reused ? null : shellAbove(r.pid, table, pids);
+      const up = isReused(r, own) ? null : shellAbove(r.pid, table, pids);
       this._owners.set(r.key, up ? { pid: r.pid, sessionId: shells.get(up.shell), depth: up.depth, misses: 0 } : null);
     }
   }

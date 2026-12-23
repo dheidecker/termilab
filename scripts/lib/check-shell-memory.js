@@ -6,6 +6,7 @@
  *  SM4  ancestry: nearest shell, a reused parent pid is not an ancestor
  *  SM5  conversation: found, follows /clear, dropped when Claude exits, kept on hold()
  *  SM5c a kept shell reattached: its conversation stays, one that ended meanwhile goes
+ *  SM5d where a conversation is open: a tab, a background session, elsewhere, nowhere
  *  SM6  workspace: saved, survives an unopened tab and a restart, offered with its command
  *  SM7  (Windows) real cmd.exe + a stand-in for Claude Code: folder and conversation
  *
@@ -136,6 +137,20 @@ async function seccionShellMemory({ check, ROOT }) {
       assert.strictEqual(m.fields('k').resume, undefined, 'ended while detached');
       m.ended('s3');
       m.ended('other');
+    });
+
+    await check('SM5d where a conversation is open', async () => {
+      const id = (n) => `4444444${n}-4444-4444-8444-444444444444`;
+      const table = async () => new Map([[100, { ppid: 1, created: 1000 }], [101, { ppid: 1, created: 1000 }], [201, { ppid: 100, created: 4900 }], [202, { ppid: 101, created: 4900 }], [203, { ppid: 1, created: 4900 }], [204, { ppid: 100, created: 9000 }]]);
+      const m = new ShellMemory({ enabled: true, configDir: tmp, pollMs: 1e6, table, alive: (p) => p > 200 && p < 205 });
+      for (let n = 1; n <= 4; n++) registry(200 + n, { sessionId: id(n) });
+      const at = (n) => m.whereIs(id(n), async () => [{ pid: 100, sessionId: 's' }, { pid: 101, keeperId: 'k' }, { pid: null, sessionId: 'x' }]);
+      assert.strictEqual((await at(1)).shell.sessionId, 's');
+      assert.strictEqual((await at(2)).shell.keeperId, 'k');
+      assert.deepStrictEqual(await at(3), { running: true, shell: null });
+      assert.strictEqual(await at(4), null, 'its pid is another process now');
+      assert.strictEqual(await at(5), null);
+      for (let n = 1; n <= 4; n++) fs.unlinkSync(path.join(tmp, 'sessions', `${200 + n}.json`));
     });
 
     await check('SM6 workspace: saved, kept for an unopened tab, offered', () => {

@@ -474,6 +474,7 @@ class LocalShellService {
       installed: true,
       rows: rows.map(r => ({
         id: r.id,
+        shellPid: r.shellPid || null,
         fgCommand: r.fgCommand || null,
         created: r.created || null,
         lastAttach: r.lastAttach || null,
@@ -481,6 +482,16 @@ class LocalShellService {
         keeperVersion: r.keeperVersion || null,
       })),
     };
+  }
+
+  /** Every local shell running now, for shellMemory.whereIs: in a tab {pid, sessionId}, kept without one {pid, keeperId} */
+  async runningShells() {
+    const out = [...this.shells].map(([sessionId, p]) => ({ pid: p.pid, sessionId }));
+    let kept = [];
+    try { kept = (await this.keeperList()).rows; } catch (_) { /* only the tabs then */ }
+    const inTab = new Set(out.map(s => s.pid));
+    for (const r of kept) if (r.shellPid && !inTab.has(r.shellPid)) out.push({ pid: r.shellPid, keeperId: r.id });
+    return out;
   }
 
   async keeperKill(id) {

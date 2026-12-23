@@ -700,6 +700,14 @@ function registerIpcHandlers(mainWindow) {
     return await claudeHistory.list(target, { fresh: !!(opts && opts.fresh) });
   }));
 
+  /* Where a conversation of this computer is open now (Windows; null elsewhere
+     or when it is not): {sessionId} a tab, {keeperId} a background session,
+     {} another program */
+  ipcMain.handle('claude-history:where', wrapHandler(async (event, id) => {
+    const at = await shellMemory.whereIs(id, () => localShellService.runningShells());
+    return at && { sessionId: at.shell?.sessionId || null, keeperId: at.shell?.keeperId || null };
+  }));
+
   ipcMain.handle('attach:save-local', wrapHandler(async (event, items) => {
     return await uploadService.saveLocal(items);
   }));

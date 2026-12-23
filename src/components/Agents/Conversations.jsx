@@ -12,6 +12,8 @@ import './Conversations.css';
  * (the normal connect path, so with the keeper on it gets its own kept
  * session). Right-click: Resume here (typed into the focused terminal WITHOUT
  * Enter, the user confirms), Copy session id, Show project path.
+ * One of this computer that is already open goes to its terminal instead
+ * (Windows): two Claude Codes on a conversation mix up its history.
  *
  * Privacy: nothing about conversations is persisted or synced. Only whether
  * the section is collapsed goes to localStorage.
@@ -57,9 +59,16 @@ async function copyText(text) {
  * focusRow: the dock row of this window's focused terminal (or null).
  * now: the dock's clock (ticks every 5 s).
  */
-export default function Conversations({ focusRow, now }) {
+/** Where a conversation of this computer is open now: null | {sessionId, keeperId} */
+export async function whereOpen(id) {
+  const h = historyApi();
+  if (!h || !h.where) return null;
+  try { return await h.where(id); } catch (_) { return null; }
+}
+
+export default function Conversations({ focusRow, now, rows: sessions = [], onOpen, onReopen }) {
   const { state, actions } = useApp();
-  const { connectToHost, openLocalTerminal, typeInTab } = actions;
+  const { connectToHost, openLocalTerminal, typeInTab, attachBackgroundSession } = actions;
   const [open, setOpen] = useState(readOpen);
   const [all, setAll] = useState(false);
   const [menu, setMenu] = useState(null); // { x, y, id }
@@ -72,6 +81,9 @@ export default function Conversations({ focusRow, now }) {
     ? { kind: 'ssh', key: `ssh:${focusTab.hostId || focusRow.host}`, sessionId: focusTab.sessionId && !focusTab.connecting ? focusTab.sessionId : null, label: focusRow.host }
     : { kind: 'local', key: 'local', sessionId: null, label: 'This computer' };
 
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const busyRef = useRef(false);
   const reqRef = useRef(0);
   const load = useCallback(async (t, fresh) => {
     const n = ++reqRef.current;
@@ -118,12 +130,32 @@ export default function Conversations({ focusRow, now }) {
     try { window.localStorage.setItem(OPEN_KEY, next ? '1' : '0'); } catch { /* storage blocked */ }
   };
 
+  /* Already open? Then go there. → true: nothing left to do */
+  const goToOpen = async (row) => {
+    const at = await whereOpen(row.id);
+    if (!at) return false;
+    const tab = at.sessionId && sessionsRef.current.find(r => r.sessionId === at.sessionId);
+    if (tab) { await onOpen(tab); return true; }
+    if (at.keeperId) {
+      const rec = (state.backgroundSessions || []).find(r => r.keeperId === at.keeperId);
+      if (rec) await onReopen(rec); else await attachBackgroundSession({ local: true }, at.keeperId);
+      return true;
+    }
+    return !window.confirm('This conversation is already open in another terminal or program. Two Claude Codes on the same conversation mix up its history.\n\nOpen it here anyway?');
+  };
+
   /* Click: a new tab to the same place, which runs the command */
   const resumeNew = async (row) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try { await openRow(row); } finally { busyRef.current = false; }
+  };
+  const openRow = async (row) => {
     if (!row.command) return showToast('That conversation cannot be resumed from here');
     if (!historyApi()) return showToast(`Would run: ${row.command}`);
     try {
       if (target.kind === 'local') {
+        if (await goToOpen(row)) return;
         const tabId = openLocalTerminal();
         if (tabId) typeInTab(tabId, `${row.command}\r`);
         return;
@@ -145,6 +177,7 @@ export default function Conversations({ focusRow, now }) {
   const resumeHere = async (row) => {
     if (hereWhy || !row.command) return;
     if (!historyApi()) return showToast(`Would type: ${row.command}`);
+    if (target.kind === 'local' && await goToOpen(row)) return;
     const ok = await typeInTab(focusTab.id, row.command, { waitMs: 0 });
     if (ok) requestAnimationFrame(() => document.querySelector(`[data-pane-id="${CSS.escape(focusTab.id)}"] .xterm-helper-textarea`)?.focus({ preventScroll: true }));
   };

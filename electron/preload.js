@@ -198,6 +198,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // {kind:'ssh', sessionId}. → {rows, found, at, cached?}
   claudeHistory: {
     list: (target, opts) => invoke('claude-history:list', target, opts || {}),
+    // null | {sessionId, keeperId} (both null: open outside Termilab)
+    where: (id) => invoke('claude-history:where', id),
   },
 
   // ─── File paths printed in a terminal ──────────────────

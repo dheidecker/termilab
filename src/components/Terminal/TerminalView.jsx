@@ -32,6 +32,7 @@ import Composer, { ComposeButton } from './Composer';
 import { isWebAppShortcut } from '../Web/webKeys';
 import { attachPathLinks } from './pathLinkProvider';
 import { terminalFontFamily } from './fontStack';
+import { whereOpen } from '../Agents/Conversations';
 
 const hasApi = () => typeof window !== 'undefined' && !!window.electronAPI;
 
@@ -102,9 +103,11 @@ export default function TerminalView({ tab }) {
      Offered, never run on its own; an agent started by hand answers it too. */
   const resume = !IS_WEB && connected && !tab.agent ? tab.resume : null;
   const answerResume = async (yes) => {
-    const { command } = tab.resume;
+    const { command, id } = tab.resume;
     dispatch({ type: 'UPDATE_TAB', payload: { id: tab.id, resume: null } });
-    if (yes) await actions.typeInTab(tab.id, `${command}\r`, { waitMs: 0 });
+    /* Opened meanwhile from the Sessions dock, or elsewhere */
+    if (yes && await whereOpen(id)) showToast('That conversation is already open in another terminal');
+    else if (yes) await actions.typeInTab(tab.id, `${command}\r`, { waitMs: 0 });
     else window.electronAPI?.localShell?.resumeForget?.(tab.sessionKey || tab.id)?.catch?.(() => {});
     termRef.current?.focus();
   };
