@@ -264,7 +264,7 @@ async function seccionAttach({ check, ROOT, handlers }) {
 
     await check('UP10 renderer: comillas de shell, negativas y solo arrastres de ficheros', () => {
       const out = path.join(tmp, 'ia.cjs');
-      execFileSync(path.join(ROOT, 'node_modules', '.bin', 'esbuild'), [
+      execFileSync(require('./esbuild-bin')(ROOT), [
         path.join(ROOT, 'src', 'components', 'Terminal', 'imageAttach.js'),
         '--bundle', '--platform=node', '--format=cjs', `--outfile=${out}`, '--log-level=error',
       ], { stdio: 'pipe' });
@@ -290,7 +290,7 @@ async function seccionAttach({ check, ROOT, handlers }) {
 
     await check('UP11 lo adjuntado va solo a SU terminal: attachImages escribe con el paste del panel y onData no lo difunde (broadcast)', async () => {
       const out = path.join(tmp, 'ia2.cjs');
-      execFileSync(path.join(ROOT, 'node_modules', '.bin', 'esbuild'), [
+      execFileSync(require('./esbuild-bin')(ROOT), [
         path.join(ROOT, 'src', 'components', 'Terminal', 'imageAttach.js'),
         '--bundle', '--platform=node', '--format=cjs', `--outfile=${out}`, '--log-level=error',
       ], { stdio: 'pipe' });
@@ -320,7 +320,7 @@ async function seccionAttach({ check, ROOT, handlers }) {
 
     await check('UP12 soltar un fichero fuera de un panel no navega: guardia de la ventana (renderer) y will-navigate/window.open (main)', async () => {
       const out = path.join(tmp, 'fdg.cjs');
-      execFileSync(path.join(ROOT, 'node_modules', '.bin', 'esbuild'), [
+      execFileSync(require('./esbuild-bin')(ROOT), [
         path.join(ROOT, 'src', 'utils', 'fileDropGuard.js'),
         '--bundle', '--platform=node', '--format=cjs', `--outfile=${out}`, '--log-level=error',
       ], { stdio: 'pipe' });

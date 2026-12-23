@@ -127,7 +127,7 @@ function diskDecode(dir, root = '/') {
 }
 
 /** One row, or null (no user message: an empty or bridge-only session) */
-function makeRow({ dir, file, mtimeMs, size, head }, { decode = null } = {}) {
+function makeRow({ dir, file, mtimeMs, size, head }, { decode = null, platform = 'linux' } = {}) {
   if (!DIR_RE.test(dir) || !file.endsWith('.jsonl')) return null;
   const id = file.slice(0, -'.jsonl'.length);
   if (!ID_RE.test(id)) return null;
@@ -150,7 +150,7 @@ function makeRow({ dir, file, mtimeMs, size, head }, { decode = null } = {}) {
     size,
     preview: user,
     title,
-    command: resumeCommand(project, id),
+    command: resumeCommand(project, id, platform),
   };
 }
 
@@ -159,19 +159,29 @@ function makeRow({ dir, file, mtimeMs, size, head }, { decode = null } = {}) {
 /** Single-quoted for sh */
 const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-/** `cd '<project>' && claude --resume <id>`; null for an id or path we would not type */
-function resumeCommand(project, id) {
+/**
+ * `cd '<project>' && claude --resume <id>`; null for an id or path we would not type.
+ * platform 'win32' (a local terminal there is cmd.exe): `cd /d "<project>" && …`,
+ * since cmd takes single quotes as part of the name. A host over SSH is always sh.
+ */
+function resumeCommand(project, id, platform = 'linux') {
   if (!ID_RE.test(String(id || ''))) return null;
   const resume = `claude --resume ${id}`;
   if (!project) return resume;
   /* A control character in a path would be typed as keys (Enter, Ctrl-C…) */
   if (/[\u0000-\u001f\u007f]/.test(project)) return null;
+  if (platform === 'win32') {
+    /* No way to quote these at a cmd prompt (%VAR% expands inside quotes too);
+       and only a drive path: cmd cannot cd to \\\\server\\share */
+    if (/["%]/.test(project) || !/^[A-Za-z]:[\\/]/.test(project)) return null;
+    return `cd /d "${project}" && ${resume}`;
+  }
   return `cd ${sq(project)} && ${resume}`;
 }
 
 /* ── Local ── */
 
-async function listLocal({ home = os.homedir(), limit = LOCAL_LIMIT, decodeRoot = '/' } = {}) {
+async function listLocal({ home = os.homedir(), limit = LOCAL_LIMIT, decodeRoot = '/', platform = process.platform } = {}) {
   const root = path.join(home, '.claude', 'projects');
   let dirs;
   try { dirs = await fs.promises.readdir(root, { withFileTypes: true }); } catch (_) { return { rows: [], found: false }; }
@@ -209,7 +219,7 @@ async function listLocal({ home = os.homedir(), limit = LOCAL_LIMIT, decodeRoot 
       const t = await fh.read(tail, 0, tail.length, Math.max(0, f.size - TAIL_BYTES));
       text = `${buf.subarray(0, bytesRead).toString('utf-8')}\n${tail.subarray(0, t.bytesRead).toString('utf-8')}`;
     } catch (_) { continue; } finally { if (fh) await fh.close().catch(() => {}); }
-    const row = makeRow({ ...f, head: scanHead(text) }, { decode });
+    const row = makeRow({ ...f, head: scanHead(text) }, { decode, platform });
     if (row) rows.push(row);
   }
   return { rows, found: true };

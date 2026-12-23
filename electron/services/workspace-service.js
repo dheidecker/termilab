@@ -17,12 +17,18 @@
  *    (or the app quits in an orderly way). A launch that finds 'restoring'
  *    means the previous one died mid-restore: it starts clean ONCE.
  *  - What is saved per tab: kind (host | local | quick), host id, label,
- *    alias, colour, mute, hidden, the stable sessionKey. Never scrollback,
+ *    alias, colour, mute, hidden, the stable sessionKey; on Windows also a
+ *    local shell's folder and its Claude Code conversation (shell-memory.js,
+ *    added here: the renderer does not report them). Never scrollback,
  *    never credentials. Quick connects are saved only to say, on restore,
  *    that they were not reconnected.
  *
  * No `electron` require at load: the harness drives it with fake windows.
  */
+
+const fs = require('fs');
+const shellMemory = require('./shell-memory');
+const { resumeCommand } = require('./claude-history');
 
 const WRITE_DELAY_MS = 1000;
 const VERSION = 1;
@@ -73,6 +79,12 @@ function sanitizeWindow(raw) {
     if (t.talkBlocked === true) tab.talkBlocked = true;
     if (t.hidden === true) tab.hidden = true;
     tab.sessionKey = str(t.sessionKey, 80) || id;
+    if (t.kind === 'local') {
+      const cwd = shellMemory.cleanPath(t.cwd);
+      const resume = shellMemory.cleanConversation(t.resume);
+      if (cwd) tab.cwd = cwd;
+      if (resume) tab.resume = resume;
+    }
     ids.add(id);
     out.tabs.push(tab);
   }
@@ -179,6 +191,7 @@ class WorkspaceService {
     this.screenInfo = null;
     /** The last plan begin() made (for the harness and logs) */
     this.lastPlan = null;
+    shellMemory.onChange = () => { if (!this._frozen) this.schedule(); };
   }
 
   _store() { return require('./store-service'); }
@@ -243,6 +256,7 @@ class WorkspaceService {
     const e = this._windows.get(wc);
     if (!e) return;
     e.payload = planned.payload;
+    shellMemory.seed(planned.payload.tabs);
     e.snap = planned.payload;        // its saved entry stands until it reports
     this._awaitingOk.add(wc);
   }
@@ -253,7 +267,17 @@ class WorkspaceService {
     if (!e || !e.payload) return null;
     const p = e.payload;
     e.payload = null;
-    return p;
+    /* `resume` reaches the renderer with the command its button types, and
+       only if `claude --resume` could still run (it must, in its project) */
+    return {
+      ...p,
+      tabs: p.tabs.map((t) => {
+        if (!t.resume) return t;
+        const { resume, ...tab } = t;
+        const command = resumeCommand(resume.project, resume.id, process.platform);
+        return command && fs.existsSync(resume.project) ? { ...tab, resume: { ...resume, command } } : tab;
+      }),
+    };
   }
 
   report(wc, raw) {
@@ -339,7 +363,12 @@ class WorkspaceService {
     for (const e of [...this._windows.values()].sort((a, b) => a.order - b.order)) {
       const snap = e.snap || { tabs: [], layouts: {}, activeTabId: null, focusedPane: {} };
       const { bounds, maximized } = this._geometry(e);
-      windows.push({ bounds, displayId: this._displayOf(bounds), maximized, ...snap });
+      const tabs = !shellMemory.enabled ? snap.tabs : snap.tabs.map((t) => {
+        if (t.kind !== 'local') return t;
+        const { cwd, resume, ...tab } = t;
+        return { ...tab, ...shellMemory.fields(t.sessionKey) };
+      });
+      windows.push({ bounds, displayId: this._displayOf(bounds), maximized, ...snap, tabs });
     }
     return { v: VERSION, launch: this._launch, windows };
   }
@@ -369,6 +398,13 @@ class WorkspaceService {
     clearTimeout(this._timer);
     this._timer = null;
     this._store().saveWorkspaceSync(data);
+  }
+
+  /** Windows asks to end the session (shutdown, log off): it may still be cancelled */
+  sessionEnding() {
+    if (this._frozen) return;
+    shellMemory.hold();
+    this._store().saveWorkspaceSync(this.serialize());
   }
 
   _quitData() {

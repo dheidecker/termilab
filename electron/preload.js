@@ -400,6 +400,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     write: (sessionId, data) => ipcRenderer.send('local:write', sessionId, data),
     resize: (sessionId, cols, rows) => ipcRenderer.send('local:resize', sessionId, cols, rows),
     kill: (sessionId) => invoke('local:kill', sessionId),
+    /* Windows: a restored tab's `resume` offer was dismissed (by sessionKey) */
+    resumeForget: (sessionKey) => invoke('local:resume-forget', sessionKey),
     /* Local session keeper (Linux): same shapes as ssh.keeper*. keeperList /
        keeperKill take no tab: they act on this computer's kept sessions. */
     keeperForeground: (sessionId) => invoke('local:keeper-foreground', sessionId),

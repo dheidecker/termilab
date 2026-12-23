@@ -6,6 +6,7 @@ const windowRegistry = require('../window-registry');
 const ptyEscape = require('./local-shell-escape');
 const localKeeper = require('./local-keeper');
 const backgroundSessions = require('./background-sessions');
+const shellMemory = require('./shell-memory');
 const { createChunkedWriter } = require('./chunked-writer');
 
 /* What a kept session's attach exit means (keeper README), said in the tab */
@@ -91,7 +92,8 @@ class LocalShellService {
     const shell = options.shell || this._getDefaultShell();
     const cols = options.cols || 80;
     const rows = options.rows || 24;
-    const cwd = options.cwd || os.homedir();
+    /* Windows: a restored tab starts where its last shell was (shell-memory.js) */
+    const cwd = options.cwd || shellMemory.cwdFor(options.sessionKey) || os.homedir();
     /* Who this terminal is, for agent-to-agent messages (electron/agent/agent-talk.js):
        an agent CLI started here inherits it, and termilab-cli / termilab-mcp
        send it as the sender. Stable for a kept session (its keeper id), so a
@@ -104,6 +106,7 @@ class LocalShellService {
     // Merge environment: inherit process.env, add custom vars
     const env = {
       ...process.env,
+      ...(process.platform === 'win32' ? shellMemory.promptEnv(shell) : {}),
       ...extraEnv,
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
@@ -168,7 +171,8 @@ class LocalShellService {
       }
 
       const spec = { file, args, cwd, env: spawnEnv, cols, rows };
-      this._launch(sessionId, spec, kept ? { ...kept, spec, reattaches: [], sessionKey: String(options.sessionKey) } : null);
+      const ent = this._launch(sessionId, spec, kept ? { ...kept, spec, reattaches: [], sessionKey: String(options.sessionKey) } : null);
+      if (!kept) shellMemory.started(sessionId, options.sessionKey, ent.pty);
       if (unit) this.units.set(sessionId, unit);
       this.infos.set(sessionId, { kept: !!kept, notice });
       this.talkIds.set(sessionId, talkId);
@@ -252,6 +256,7 @@ class LocalShellService {
           try { process.kill(ptyProcess.pid, 'SIGWINCH'); } catch (_) { /* gone */ }
         }
       }
+      shellMemory.output(sessionId, data);
       this._send('local:data', sessionId, data);
     });
 
@@ -264,6 +269,7 @@ class LocalShellService {
         const line = KEPT_EXIT_LINES[exitCode];
         if (line) this._send('local:data', sessionId, line);
       }
+      shellMemory.ended(sessionId);
       this._send('local:close', sessionId, exitCode, signal);
       this.ents.delete(sessionId);
       this.shells.delete(sessionId);
@@ -366,6 +372,7 @@ class LocalShellService {
     /* A kept session's attach gets SIGHUP and detaches (77): the session lives on */
     const ent = this.ents.get(sessionId);
     if (ent) ent.closing = true;
+    shellMemory.ended(sessionId);
     try {
       shell.kill();
     } catch (err) {

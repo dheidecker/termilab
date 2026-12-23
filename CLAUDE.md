@@ -158,6 +158,19 @@ also probes `<userData>/agent.sock` at startup (`electron/single-instance.js`): 
 agent op `app.show` and this launch quits before any window. The primary also touches those temp files every
 6 h. POSIX only (the Windows pipe is per user, not per userData). Checks: `TERMILAB_CHECK_ONLY=SI`.
 
+### Local terminals on Windows
+
+The session keeper is Linux only, so on Windows a local shell dies with Termilab. `shell-memory.js` makes up
+for part of it: per tab it saves (in `workspace.json`) the shell's folder and the Claude Code conversation
+running in it; the restored shell starts there and the pane offers **Resume** (it never runs on its own).
+
+- The folder comes from `OSC 9;9`, added to cmd.exe's `PROMPT`. `TerminalView` must keep ignoring `9;9`: any
+  other OSC 9 is an agent notification and chimes.
+- The conversation comes from `~/.claude/sessions/<pid>.json` + process ancestry, a Claude Code internal: if
+  a version changes it, tabs just stop offering Resume.
+- A command typed into a local Windows tab is cmd.exe syntax (`cd /d "..."`), over SSH it is sh.
+- Checks: `TERMILAB_CHECK_ONLY=SM`. The full `check-main.js` assumes Linux and does not finish on Windows.
+
 ### Build pipeline quirk
 
 `vite.config.js` builds `electron/main.js` and `electron/preload.js` into `dist-electron/`, but

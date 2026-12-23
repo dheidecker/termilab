@@ -229,7 +229,7 @@ export default function Settings({ fullPage = false, onBack }) {
                 <div className="settings-field">
                   <div className="settings-field-label">
                     <span>Restore tabs on startup</span>
-                    <small>Reopen your windows, tabs and splits, and reconnect saved hosts. Screen contents are not kept.</small>
+                    <small>Reopen your windows, tabs and splits, and reconnect saved hosts. Screen contents are not kept. On Windows, local terminals reopen in their folder and offer to resume Claude Code.</small>
                   </div>
                   <button
                     className={`settings-toggle ${settings.general?.restoreTabs !== false ? 'active' : ''}`}

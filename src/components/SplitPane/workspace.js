@@ -62,7 +62,9 @@ export function snapshotWindow(state) {
  *  - local                        → a local terminal with its sessionKey: on
  *                                   Linux with the local keeper it reattaches
  *                                   that kept session (replayed screen), else
- *                                   a fresh shell
+ *                                   a fresh shell (Windows: in its last folder,
+ *                                   with `resume` {id, project, command} if
+ *                                   Claude Code was running: a button types it)
  *  - quick                        → a note in the tab: not reconnected
  * → { tabs, layouts, activeTabId, focusedPane, connect: [tabId…], dropped: [id…] }
  * `connect` order: the active tab's panes first, then the bar left to right,
@@ -83,7 +85,7 @@ export function restorePlan(saved, hosts) {
     if (s.talkBlocked) common.talkBlocked = true;
     if (s.hidden) common.hidden = true;
     if (s.kind === 'local') {
-      tabs.push({ ...common, type: 'local-terminal', label: s.label || 'Local Terminal', sessionId: `local-${s.id}` });
+      tabs.push({ ...common, type: 'local-terminal', label: s.label || 'Local Terminal', sessionId: `local-${s.id}`, ...(s.resume && s.resume.command ? { resume: s.resume } : {}) });
     } else if (s.kind === 'host') {
       const host = byId.get(s.hostId);
       if (!host) { dropped.push(s.id); tabs.push({ ...common, type: 'terminal', label: s.label || 'Terminal' }); continue; }

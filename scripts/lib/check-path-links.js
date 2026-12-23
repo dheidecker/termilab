@@ -103,7 +103,7 @@ function fakeBuffer(rows, cols) {
 
 async function seccionPathLinks({ check, ROOT, handlers }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'termilab-pl-'));
-  const esb = (entry, out, extra = []) => execFileSync(path.join(ROOT, 'node_modules', '.bin', 'esbuild'), [
+  const esb = (entry, out, extra = []) => execFileSync(require('./esbuild-bin')(ROOT), [
     entry, '--bundle', '--platform=node', '--format=cjs', `--outfile=${out}`, '--log-level=error', ...extra,
   ], { stdio: 'pipe' });
   const plOut = path.join(tmp, 'pl.cjs');

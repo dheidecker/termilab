@@ -39,7 +39,7 @@ const split = (direction, ratio, a, b) => ({ type: 'split', direction, ratio, ch
 async function seccionArrange({ check, ROOT }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'termilab-ar-'));
   const out = path.join(tmp, 'arrange.cjs');
-  execFileSync(path.join(ROOT, 'node_modules', '.bin', 'esbuild'), [
+  execFileSync(require('./esbuild-bin')(ROOT), [
     path.join(ROOT, 'src', 'components', 'SplitPane', 'arrange.js'),
     '--bundle', '--platform=node', '--format=cjs', `--outfile=${out}`, '--log-level=error',
   ], { stdio: 'pipe' });

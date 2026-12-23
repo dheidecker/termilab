@@ -46,7 +46,7 @@ const screen = (name) => fs.readFileSync(path.join(FIX, `${name}.txt`), 'utf-8')
 async function seccionPromptActions({ check, ROOT }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'termilab-pa-'));
   const out = path.join(tmp, 'rules.cjs');
-  execFileSync(path.join(ROOT, 'node_modules', '.bin', 'esbuild'), [
+  execFileSync(require('./esbuild-bin')(ROOT), [
     path.join(ROOT, 'src', 'components', 'Terminal', 'agentRules.js'),
     '--bundle', '--platform=node', '--format=cjs', `--outfile=${out}`, '--log-level=error',
   ], { stdio: 'pipe' });
