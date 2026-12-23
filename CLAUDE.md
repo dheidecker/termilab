@@ -178,6 +178,8 @@ never runs on its own).
   other OSC 9 is an agent notification and chimes.
 - The conversation comes from `~/.claude/sessions/<pid>.json` + process ancestry, a Claude Code internal: if
   a version changes it, tabs just stop offering Resume.
+- Uninstalling ends the kept sessions and deletes the runtime (`build/installer.nsh`); an update must not
+  (`isUpdated`).
 - A command typed into a local Windows tab is cmd.exe syntax (`cd /d "..."`), over SSH it is sh.
 - Checks: `TERMILAB_CHECK_ONLY=SM`. The full `check-main.js` assumes Linux and does not finish on Windows.
 
