@@ -98,6 +98,20 @@ async function seccionShellMemory({ check, ROOT }) {
       m.ended('s');
     });
 
+    await check('SM5b a conversation of another project, resumed from here', async () => {
+      const id = '33333333-3333-4333-8333-333333333333';
+      const other = path.join(tmp, 'otro-proyecto');
+      transcript(id, other);
+      fs.writeFileSync(path.join(tmp, 'projects', encodeProject(other), `${id}.jsonl`), `${JSON.stringify({ cwd: project })}\n${JSON.stringify({ type: 'user', cwd: other })}\n`);
+      const table = async () => new Map([[100, { ppid: 1, created: 1000 }], [200, { ppid: 100, created: 4900 }]]);
+      const m = new ShellMemory({ enabled: true, configDir: tmp, pollMs: 1e6, table, alive: (p) => p === 200 });
+      m.started('s', 'k', { pid: 100 });
+      registry(200, { sessionId: id });
+      await m.poll();
+      m.ended('s');
+      assert.deepStrictEqual(m.fields('k').resume, { id, project: other });
+    });
+
     await check('SM6 workspace: saved, kept for an unopened tab, offered', () => {
       const { WorkspaceService, sanitizeWindow } = svc('workspace-service');
       const before = { enabled: shellMemory.enabled, records: shellMemory.records, onChange: shellMemory.onChange };

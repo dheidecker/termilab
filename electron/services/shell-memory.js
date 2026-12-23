@@ -24,7 +24,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
-const { encodeProject } = require('./claude-history');
+const { projectOf } = require('./claude-history');
 
 const POLL_MS = 5000;
 const MISSES = 2;
@@ -275,12 +275,7 @@ class ShellMemory {
     const prev = record && record.claude;
     if (prev && prev.id === r.id) return prev;
     const c = cleanConversation({ id: r.id, project: r.cwd });
-    if (!c) return null;
-    const root = path.join(this._dir(), 'projects');
-    const has = async (dir) => {
-      try { await fs.promises.access(path.join(root, dir, `${c.id}.jsonl`)); return true; } catch (_) { return false; }
-    };
-    return await has(encodeProject(c.project)) ? c : null;
+    return c ? cleanConversation({ id: c.id, project: await projectOf(c.id, c.project, this._dir()) }) : null;
   }
 }
 
