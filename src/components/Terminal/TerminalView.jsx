@@ -1094,8 +1094,9 @@ export default function TerminalView({ tab }) {
             /* tab.sessionId is only a placeholder: closing, broadcast and
                snippets need the pty's id (not in this effect's deps).
                kept: a session the local keeper holds (closing asks, like SSH);
-               sessionKey is pinned so a restore reattaches the same one. */
-            if (fresh) dispatch({ type: 'UPDATE_TAB', payload: { id: tab.id, ptySessionId: realSessionId, kept: !!info.kept, sessionKey: tab.sessionKey || tab.id } });
+               sessionKey is pinned so a restore reattaches the same one.
+               existed: its shell never stopped, so nothing to resume. */
+            if (fresh) dispatch({ type: 'UPDATE_TAB', payload: { id: tab.id, ptySessionId: realSessionId, kept: !!info.kept, sessionKey: tab.sessionKey || tab.id, ...(info.existed ? { resume: null } : {}) } });
 
             /* Flush any queued data */
             for (const item of pendingData) {
@@ -1166,7 +1167,7 @@ export default function TerminalView({ tab }) {
               return;
             }
             if (!realSessionId) return;
-            wireLocal(realSessionId, true, { kept: !!result.kept, notice: result.notice || null });
+            wireLocal(realSessionId, true, { kept: !!result.kept, notice: result.notice || null, existed: !!result.existed });
           })
           .catch((err) => {
             if (!mountedRef.current) return;

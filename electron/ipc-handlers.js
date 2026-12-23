@@ -934,9 +934,9 @@ function registerIpcHandlers(mainWindow) {
 
   // ─── Local Shell Handlers ──────────────────────────────
 
-  /* options.sessionKey (the tab's stable key): on Linux the shell is a kept
-     session (local-keeper.js) when "Keep sessions alive" is on.
-     → { sessionId, kept, notice } */
+  /* options.sessionKey (the tab's stable key): on Linux and Windows the shell is a
+     kept session (local-keeper.js, win-keeper.js) when "Keep sessions alive" is on.
+     → { sessionId, kept, notice, existed? } */
   ipcMain.handle('local:spawn', wrapHandler(async (event, options) => {
     const sessionId = await localShellService.spawn(options, event.sender);
     /* Spawned at the pane's size: a viewer's resize is not "the first size" */

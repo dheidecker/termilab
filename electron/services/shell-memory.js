@@ -1,8 +1,9 @@
 /**
  * What a local terminal was doing, for the next launch (Windows).
  *
- * Windows has no session keeper (local-keeper.js is Linux only): a local shell
- * dies with Termilab. So, per tab (by its stable sessionKey), this remembers
+ * The session keeper (win-keeper.js) carries a shell through closing Termilab,
+ * not through a power-off, and it can be switched off. For when the shell did
+ * die, per tab (by its stable sessionKey), this remembers
  *   cwd     the shell's folder: cmd.exe reports it in every prompt (OSC 9;9,
  *           added to PROMPT by promptEnv()); the restored shell starts there
  *   claude  {id, project} of the Claude Code conversation running in it: the
@@ -159,9 +160,12 @@ class ShellMemory {
 
   /* ── The shells ── */
 
-  started(sessionId, key, pty) {
+  /** existed: a kept shell reattached; Claude may have been left while nobody looked */
+  started(sessionId, key, pty, { existed = false } = {}) {
     if (!this.enabled || !key) return;
-    this._shells.set(sessionId, { key: String(key), pty, tail: '' });
+    this._shells.set(sessionId, { key: String(key), pty, tail: '', verify: existed });
+    /* The Claude in it was placed under the tab it had before, or nowhere: look again */
+    if (existed) for (const [k, o] of this._owners) if (!o || !this._shells.has(o.sessionId)) this._owners.delete(k);
     if (!this._timer) {
       this._timer = setInterval(() => { this.poll().catch(() => {}); }, this._pollMs);
       if (this._timer.unref) this._timer.unref();
@@ -218,6 +222,7 @@ class ShellMemory {
 
   async _poll() {
     if (!this._shells.size) return;
+    const verify = [...this._shells].filter(([, s]) => s.verify);
     const reg = await this._registry();
     if (reg.some(r => !this._owners.has(r.key))) await this._locate(reg.filter(r => !this._owners.has(r.key)));
 
@@ -238,6 +243,12 @@ class ShellMemory {
     }
 
     const present = new Set(reg.map(r => r.key));
+    if (reg.every(r => this._owners.has(r.key))) {
+      for (const [sessionId, s] of verify) {
+        s.verify = false;
+        if (!best.has(sessionId) && this._shells.get(sessionId) === s) this._set(s.key, { claude: null });
+      }
+    }
     for (const [key, o] of this._owners) {
       if (present.has(key)) continue;
       if (!o) { this._owners.delete(key); continue; }
@@ -251,13 +262,14 @@ class ShellMemory {
   }
 
   async _locate(list) {
-    const shells = new Map();
-    for (const [sessionId, s] of this._shells) if (s.pty && s.pty.pid > 0) shells.set(s.pty.pid, sessionId);
     let table;
     try { table = await this._table(); } catch (err) {
       console.warn('[ShellMemory] Could not read the process table:', err.message);
       return;   // tried again at the next poll
     }
+    /* After the wait: a tab may have attached meanwhile */
+    const shells = new Map();
+    for (const [sessionId, s] of this._shells) if (s.pty && s.pty.pid > 0) shells.set(s.pty.pid, sessionId);
     const pids = new Set(shells.keys());
     for (const r of list) {
       const own = table.get(r.pid);

@@ -160,9 +160,19 @@ agent op `app.show` and this launch quits before any window. The primary also to
 
 ### Local terminals on Windows
 
-The session keeper is Linux only, so on Windows a local shell dies with Termilab. `shell-memory.js` makes up
-for part of it: per tab it saves (in `workspace.json`) the shell's folder and the Claude Code conversation
-running in it; the restored shell starts there and the pane offers **Resume** (it never runs on its own).
+With "Keep sessions alive" on, each local shell runs in its own keeper process (`electron/keeper/win/daemon.js`,
+client `win-keeper.js`, same interface as `local-keeper.js`), so it survives closing or updating Termilab.
+
+- The keeper runs on a copy of our Electron in `%LOCALAPPDATA%\.termilab-keeper\runtime-*` (~200 MB), named
+  `termilab-keeper.exe`: the installer ends whatever runs from Termilab's folder. Don't run it in place.
+- Changing `daemon.js` makes a new runtime; sessions already running keep the old code. An incompatible
+  protocol change must bump `PROTO` (old sessions then refuse to attach).
+- The pipe name is random and every connection sends the token of `<userData>/keeper/<id>.json` first.
+- Checks: `TERMILAB_CHECK_ONLY=WK`.
+
+Nothing survives a power-off. For that, `shell-memory.js` saves per tab (in `workspace.json`) the shell's folder
+and the Claude Code conversation running in it; the new shell starts there and the pane offers **Resume** (it
+never runs on its own).
 
 - The folder comes from `OSC 9;9`, added to cmd.exe's `PROMPT`. `TerminalView` must keep ignoring `9;9`: any
   other OSC 9 is an agent notification and chimes.

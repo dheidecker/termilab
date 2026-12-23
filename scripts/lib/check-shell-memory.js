@@ -5,6 +5,7 @@
  *  SM3  the folder is read from the output, also cut at any point
  *  SM4  ancestry: nearest shell, a reused parent pid is not an ancestor
  *  SM5  conversation: found, follows /clear, dropped when Claude exits, kept on hold()
+ *  SM5c a kept shell reattached: its conversation stays, one that ended meanwhile goes
  *  SM6  workspace: saved, survives an unopened tab and a restart, offered with its command
  *  SM7  (Windows) real cmd.exe + a stand-in for Claude Code: folder and conversation
  *
@@ -110,6 +111,31 @@ async function seccionShellMemory({ check, ROOT }) {
       await m.poll();
       m.ended('s');
       assert.deepStrictEqual(m.fields('k').resume, { id, project: other });
+    });
+
+    await check('SM5c a kept shell reattached', async () => {
+      const alive = new Set([200]);
+      const table = async () => new Map([[100, { ppid: 1, created: 1000 }], [101, { ppid: 1, created: 1000 }], [200, { ppid: 100, created: 4900 }]]);
+      const m = new ShellMemory({ enabled: true, configDir: tmp, pollMs: 1e6, table, alive: (p) => alive.has(p) });
+      registry(200, { sessionId: ID1 });
+      const saved = { kind: 'local', sessionKey: 'k', resume: { id: ID1, project } };
+      m.seed([saved]);
+      m.started('other', 'k2', { pid: 101 });
+      await m.poll();                                        // before this tab attached: in no tab
+      m.started('s1', 'k', { pid: 100 }, { existed: true });
+      await m.poll();
+      assert.strictEqual(m.fields('k').resume?.id, ID1, 'after a restart');
+      m.ended('s1');
+      m.started('s2', 'k', { pid: 100 }, { existed: true });
+      await m.poll();
+      assert.strictEqual(m.fields('k').resume?.id, ID1, 'closed and reopened');
+      m.ended('s2');
+      alive.delete(200);
+      m.started('s3', 'k', { pid: 100 }, { existed: true });
+      await m.poll();
+      assert.strictEqual(m.fields('k').resume, undefined, 'ended while detached');
+      m.ended('s3');
+      m.ended('other');
     });
 
     await check('SM6 workspace: saved, kept for an unopened tab, offered', () => {
