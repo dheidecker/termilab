@@ -23,8 +23,8 @@ export const FEATURES = {
   portForwarding: !IS_ANDROID && !IS_WEB,   // the web omits portForward/sftp
   sftp: !IS_ANDROID && !IS_WEB,
   localTerminal: !IS_ANDROID,       // no pty on Android
-  /* Kept local sessions (local keeper): Linux desktop only */
-  localKeeper: !IS_WEB && PLATFORM === 'linux' && typeof window !== 'undefined' && typeof window.electronAPI?.localShell?.keeperList === 'function',
+  /* Kept local sessions (local keeper): Linux and Windows desktop */
+  localKeeper: !IS_WEB && (PLATFORM === 'linux' || PLATFORM === 'win32') && typeof window !== 'undefined' && typeof window.electronAPI?.localShell?.keeperList === 'function',
   splitPanes: !IS_ANDROID,
   knownHostsFileImport: !IS_ANDROID, // reads ~/.ssh/known_hosts
   keyFileImport: !IS_ANDROID,       // needs a native file dialog

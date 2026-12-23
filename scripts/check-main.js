@@ -66,6 +66,11 @@
  *  18. UNA SOLA TERMILAB POR userData (SI*, scripts/lib/check-singleton.js):
  *     candado de Chromium perdido (tmpfiles) -> la segunda pregunta en agent.sock,
  *     pide app.show y sale; refresco de SingletonSocket/Cookie. TERMILAB_CHECK_ONLY=SI.
+ *  19. MEMORIA DE LAS TERMINALES LOCALES en Windows (SM*, scripts/lib/check-shell-memory.js):
+ *     carpeta y conversacion de Claude Code de cada pestana tras reiniciar; en
+ *     Windows, con cmd.exe de verdad. Solo esta seccion: TERMILAB_CHECK_ONLY=SM.
+ *  20. KEEPER LOCAL de Windows (WK*, scripts/lib/check-win-keeper.js): con cmd.exe
+ *     de verdad. Solo esta seccion: TERMILAB_CHECK_ONLY=WK.
  *
  * No abre Electron ni toca el servidor real. No necesita red.
  */
@@ -1449,6 +1454,22 @@ async function main() {
     process.exit(failures ? 1 : 0);
   }
 
+  // TERMILAB_CHECK_ONLY=SM: solo el grafo + memoria de las terminales locales
+  if (process.env.TERMILAB_CHECK_ONLY === 'SM') {
+    await require('./lib/check-shell-memory').seccionShellMemory({ check, ROOT });
+    console.log(results.join('\n'));
+    console.log(failures ? `\n${failures} comprobacion(es) fallidas` : '\nTodo en verde (solo SM)');
+    process.exit(failures ? 1 : 0);
+  }
+
+  // TERMILAB_CHECK_ONLY=WK: solo el grafo + el keeper local de Windows
+  if (process.env.TERMILAB_CHECK_ONLY === 'WK') {
+    await require('./lib/check-win-keeper').seccionWinKeeper({ check, ROOT });
+    console.log(results.join('\n'));
+    console.log(failures ? `\n${failures} comprobacion(es) fallidas` : '\nTodo en verde (solo WK)');
+    process.exit(failures ? 1 : 0);
+  }
+
   // TERMILAB_CHECK_ONLY=CH: solo el grafo + conversaciones de Claude Code (dock de Sessions)
   if (process.env.TERMILAB_CHECK_ONLY === 'CH') {
     await require('./lib/check-claude-history').seccionClaudeHistory({ check, ROOT, handlers });
@@ -1585,6 +1606,10 @@ async function main() {
   // ── R/A. Restaurar el espacio de trabajo; reconexion automatica ──
   await require('./lib/check-workspace').seccionWorkspace({ check, ROOT });
   await require('./lib/check-workspace').seccionReconexion({ check, ROOT });
+
+  // ── SM. Terminales locales en Windows: carpeta y conversacion tras reiniciar ──
+  await require('./lib/check-shell-memory').seccionShellMemory({ check, ROOT });
+  await require('./lib/check-win-keeper').seccionWinKeeper({ check, ROOT });
 
   // ── KP. Session keeper contra un sshd de OpenSSH de verdad ──
   await require('./lib/check-keeper').seccionKeeper({ check, ROOT, handlers });

@@ -198,6 +198,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // {kind:'ssh', sessionId}. → {rows, found, at, cached?}
   claudeHistory: {
     list: (target, opts) => invoke('claude-history:list', target, opts || {}),
+    // null | {sessionId, keeperId} (both null: open outside Termilab)
+    where: (id) => invoke('claude-history:where', id),
   },
 
   // ─── File paths printed in a terminal ──────────────────
@@ -400,6 +402,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     write: (sessionId, data) => ipcRenderer.send('local:write', sessionId, data),
     resize: (sessionId, cols, rows) => ipcRenderer.send('local:resize', sessionId, cols, rows),
     kill: (sessionId) => invoke('local:kill', sessionId),
+    /* Windows: a restored tab's `resume` offer was dismissed (by sessionKey) */
+    resumeForget: (sessionKey) => invoke('local:resume-forget', sessionKey),
     /* Local session keeper (Linux): same shapes as ssh.keeper*. keeperList /
        keeperKill take no tab: they act on this computer's kept sessions. */
     keeperForeground: (sessionId) => invoke('local:keeper-foreground', sessionId),

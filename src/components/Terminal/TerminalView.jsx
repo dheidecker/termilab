@@ -32,6 +32,7 @@ import Composer, { ComposeButton } from './Composer';
 import { isWebAppShortcut } from '../Web/webKeys';
 import { attachPathLinks } from './pathLinkProvider';
 import { terminalFontFamily } from './fontStack';
+import { whereOpen } from '../Agents/Conversations';
 
 const hasApi = () => typeof window !== 'undefined' && !!window.electronAPI;
 
@@ -98,6 +99,21 @@ export default function TerminalView({ tab }) {
     if (st && st.kind === 'error') attachTimerRef.current = setTimeout(() => setAttachStatus(null), 6000);
   };
   const attachRef = useRef(null);
+  /* Windows, restored tab: the Claude Code conversation that was running here.
+     Offered, never run on its own; an agent started by hand answers it too. */
+  const resume = !IS_WEB && connected && !tab.agent ? tab.resume : null;
+  const answerResume = async (yes) => {
+    const { command, id } = tab.resume;
+    dispatch({ type: 'UPDATE_TAB', payload: { id: tab.id, resume: null } });
+    /* Opened meanwhile from the Sessions dock, or elsewhere */
+    if (yes && await whereOpen(id)) showToast('That conversation is already open in another terminal');
+    else if (yes) await actions.typeInTab(tab.id, `${command}\r`, { waitMs: 0 });
+    else window.electronAPI?.localShell?.resumeForget?.(tab.sessionKey || tab.id)?.catch?.(() => {});
+    termRef.current?.focus();
+  };
+  useEffect(() => {
+    if (tab.agent && tab.resume) dispatch({ type: 'UPDATE_TAB', payload: { id: tab.id, resume: null } });
+  }, [tab.agent, tab.resume, tab.id, dispatch]);
   /* Attached paths go to THIS session only, never broadcast: term.paste
      fires onData synchronously, and onData skips the broadcast while this
      flag is up (the paste keeps bracketed-paste markers if the program
@@ -789,8 +805,9 @@ export default function TerminalView({ tab }) {
     term.onBell(() => attention('bell'));
     const oscText = (data) => (data || '').slice(0, 200);
     term.parser.registerOscHandler(9, (data) => {
-      // OSC 9;4;... is ConEmu progress, not a notification
-      if (!/^4;/.test(data)) attention('osc', oscText(data));
+      // OSC 9;4;... is ConEmu progress and 9;9;... the shell's folder
+      // (cmd.exe, every prompt: shell-memory.js), not notifications
+      if (!/^[49];/.test(data)) attention('osc', oscText(data));
       return true;
     });
     term.parser.registerOscHandler(777, (data) => {
@@ -1080,8 +1097,9 @@ export default function TerminalView({ tab }) {
             /* tab.sessionId is only a placeholder: closing, broadcast and
                snippets need the pty's id (not in this effect's deps).
                kept: a session the local keeper holds (closing asks, like SSH);
-               sessionKey is pinned so a restore reattaches the same one. */
-            if (fresh) dispatch({ type: 'UPDATE_TAB', payload: { id: tab.id, ptySessionId: realSessionId, kept: !!info.kept, sessionKey: tab.sessionKey || tab.id } });
+               sessionKey is pinned so a restore reattaches the same one.
+               existed: its shell never stopped, so nothing to resume. */
+            if (fresh) dispatch({ type: 'UPDATE_TAB', payload: { id: tab.id, ptySessionId: realSessionId, kept: !!info.kept, sessionKey: tab.sessionKey || tab.id, ...(info.existed ? { resume: null } : {}) } });
 
             /* Flush any queued data */
             for (const item of pendingData) {
@@ -1152,7 +1170,7 @@ export default function TerminalView({ tab }) {
               return;
             }
             if (!realSessionId) return;
-            wireLocal(realSessionId, true, { kept: !!result.kept, notice: result.notice || null });
+            wireLocal(realSessionId, true, { kept: !!result.kept, notice: result.notice || null, existed: !!result.existed });
           })
           .catch((err) => {
             if (!mountedRef.current) return;
@@ -1755,6 +1773,15 @@ export default function TerminalView({ tab }) {
       )}
 
       <div className="terminal-wrapper" ref={containerRef} />
+      {resume && (
+        <div className="terminal-resume" role="status">
+          <span className="terminal-resume-text" title={resume.project}>
+            Claude Code was running here · {resume.project.split(/[\\/]/).filter(Boolean).pop()}
+          </span>
+          <button type="button" className="terminal-paste-btn" onClick={() => answerResume(false)}>Dismiss</button>
+          <button type="button" className="terminal-paste-btn primary" onClick={() => answerResume(true)}>Resume</button>
+        </div>
+      )}
       {/* With the composer open its chips answer instead (no duplicates) */}
       <PromptActions choices={composeOpen ? null : choices} onAnswer={answerPrompt} />
       {composer}

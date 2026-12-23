@@ -4,8 +4,10 @@ const { execFile } = require('child_process');
 const connectionLogService = require('./connection-log-service');
 const windowRegistry = require('../window-registry');
 const ptyEscape = require('./local-shell-escape');
-const localKeeper = require('./local-keeper');
+/* Same interface, one per platform; elsewhere it says "not wanted" */
+const localKeeper = process.platform === 'win32' ? require('./win-keeper') : require('./local-keeper');
 const backgroundSessions = require('./background-sessions');
+const shellMemory = require('./shell-memory');
 const { createChunkedWriter } = require('./chunked-writer');
 
 /* What a kept session's attach exit means (keeper README), said in the tab */
@@ -17,6 +19,9 @@ const KEPT_EXIT_LINES = {
   103: '\r\n\x1b[31m[Too many background sessions on this computer (20)]\x1b[0m\r\n',
   104: '\r\n\x1b[31m[Session keeper error: protocol mismatch (exit 104)]\x1b[0m\r\n',
 };
+
+/* Where local terminals can be kept (local-keeper.js, win-keeper.js) */
+const KEEPS = process.platform === 'linux' || process.platform === 'win32';
 
 let pty;
 try {
@@ -91,7 +96,8 @@ class LocalShellService {
     const shell = options.shell || this._getDefaultShell();
     const cols = options.cols || 80;
     const rows = options.rows || 24;
-    const cwd = options.cwd || os.homedir();
+    /* Windows: a restored tab starts where its last shell was (shell-memory.js) */
+    const cwd = options.cwd || shellMemory.cwdFor(options.sessionKey) || os.homedir();
     /* Who this terminal is, for agent-to-agent messages (electron/agent/agent-talk.js):
        an agent CLI started here inherits it, and termilab-cli / termilab-mcp
        send it as the sender. Stable for a kept session (its keeper id), so a
@@ -104,6 +110,7 @@ class LocalShellService {
     // Merge environment: inherit process.env, add custom vars
     const env = {
       ...process.env,
+      ...(process.platform === 'win32' ? shellMemory.promptEnv(shell) : {}),
       ...extraEnv,
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
@@ -124,15 +131,16 @@ class LocalShellService {
     delete env.CHROME_DESKTOP;
     delete env.ORIGINAL_XDG_CURRENT_DESKTOP;
 
-    /* Session keeper (local-keeper.js), Linux: the tab's pty runs an attach
-       client of a kept session instead of the shell, so the shell outlives
-       the tab, the window and Termilab. Anything that keeps it from working
-       is a plain shell plus one dim line, as today. */
+    /* Session keeper: the shell outlives the tab, the window and Termilab.
+       Linux (local-keeper.js): the tab's pty runs an attach client of a kept
+       session instead of the shell. Windows (win-keeper.js): the tab's "pty"
+       is a connection to the process that holds it. Anything that keeps it
+       from working is a plain shell plus one dim line, as today. */
     let kept = null;
     let notice = null;
-    if (options.sessionKey && process.platform === 'linux' && this.keeperEnabled && await localKeeper.wanted()) {
+    if (options.sessionKey && KEEPS && this.keeperEnabled && await localKeeper.wanted()) {
       try {
-        const k = await localKeeper.open({ sessionKey: options.sessionKey, cols, rows, cwd, shell, env: { ...extraEnv, TERM: 'xterm-256color', COLORTERM: 'truecolor' } });
+        const k = await localKeeper.open({ sessionKey: options.sessionKey, cols, rows, cwd, shell, env: process.platform === 'win32' ? env : { ...extraEnv, TERM: 'xterm-256color', COLORTERM: 'truecolor' } });
         if (k.fallback) notice = `Session keeping unavailable for local terminals (${k.reason}): using a plain shell`;
         else kept = k;
       } catch (err) {
@@ -168,9 +176,12 @@ class LocalShellService {
       }
 
       const spec = { file, args, cwd, env: spawnEnv, cols, rows };
-      this._launch(sessionId, spec, kept ? { ...kept, spec, reattaches: [], sessionKey: String(options.sessionKey) } : null);
+      const ent = this._launch(sessionId, spec, kept ? { ...kept, spec, reattaches: [], sessionKey: String(options.sessionKey) } : null);
+      /* Does nothing off Windows, where a kept shell still dies at power-off */
+      if (ent.pty.pid) shellMemory.started(sessionId, options.sessionKey, ent.pty, { existed: !!(kept && kept.existed) });
       if (unit) this.units.set(sessionId, unit);
-      this.infos.set(sessionId, { kept: !!kept, notice });
+      /* existed (Windows): its shell was already running, nothing to resume */
+      this.infos.set(sessionId, { kept: !!kept, notice, ...(kept && kept.existed ? { existed: true } : {}) });
       this.talkIds.set(sessionId, talkId);
       /* Logs section: start/end only, never what was typed or printed */
       const logId = connectionLogService.start({ type: 'local' });
@@ -224,7 +235,7 @@ class LocalShellService {
 
   /* One pty for session `sessionId` (a reattach replaces it under the same id) */
   _launch(sessionId, spec, kept) {
-    const ptyProcess = pty.spawn(spec.file, spec.args, {
+    const ptyProcess = kept && kept.pty ? kept.pty : pty.spawn(spec.file, spec.args, {
       name: 'xterm-256color',
       cols: spec.cols,
       rows: spec.rows,
@@ -245,13 +256,14 @@ class LocalShellService {
          fit right after spawn — was lost, and the shell stayed at the spawn
          size (measured: 80x24 in a 141x40 xterm). Its first output means it
          is listening now: if the size moved since spawn, tell it again. */
-      if (kept && !ent.synced) {
+      if (kept && !kept.pty && !ent.synced) {
         ent.synced = true;
         const z = ent.size;
         if (z && (z.cols !== spec.cols || z.rows !== spec.rows)) {
           try { process.kill(ptyProcess.pid, 'SIGWINCH'); } catch (_) { /* gone */ }
         }
       }
+      shellMemory.output(sessionId, data);
       this._send('local:data', sessionId, data);
     });
 
@@ -264,6 +276,7 @@ class LocalShellService {
         const line = KEPT_EXIT_LINES[exitCode];
         if (line) this._send('local:data', sessionId, line);
       }
+      shellMemory.ended(sessionId);
       this._send('local:close', sessionId, exitCode, signal);
       this.ents.delete(sessionId);
       this.shells.delete(sessionId);
@@ -366,6 +379,7 @@ class LocalShellService {
     /* A kept session's attach gets SIGHUP and detaches (77): the session lives on */
     const ent = this.ents.get(sessionId);
     if (ent) ent.closing = true;
+    shellMemory.ended(sessionId);
     try {
       shell.kill();
     } catch (err) {
@@ -451,7 +465,7 @@ class LocalShellService {
 
   /** Local background sessions: {supported, installed, rows}. Never installs. */
   async keeperList() {
-    if (process.platform !== 'linux') return { supported: false, installed: false, rows: [] };
+    if (!KEEPS) return { supported: false, installed: false, rows: [] };
     const bin = localKeeper.locate();
     if (!bin) return { supported: true, installed: false, rows: [] };
     const rows = await localKeeper.list(bin);
@@ -460,6 +474,7 @@ class LocalShellService {
       installed: true,
       rows: rows.map(r => ({
         id: r.id,
+        shellPid: r.shellPid || null,
         fgCommand: r.fgCommand || null,
         created: r.created || null,
         lastAttach: r.lastAttach || null,
@@ -467,6 +482,16 @@ class LocalShellService {
         keeperVersion: r.keeperVersion || null,
       })),
     };
+  }
+
+  /** Every local shell running now, for shellMemory.whereIs: in a tab {pid, sessionId}, kept without one {pid, keeperId} */
+  async runningShells() {
+    const out = [...this.shells].map(([sessionId, p]) => ({ pid: p.pid, sessionId }));
+    let kept = [];
+    try { kept = (await this.keeperList()).rows; } catch (_) { /* only the tabs then */ }
+    const inTab = new Set(out.map(s => s.pid));
+    for (const r of kept) if (r.shellPid && !inTab.has(r.shellPid)) out.push({ pid: r.shellPid, keeperId: r.id });
+    return out;
   }
 
   async keeperKill(id) {

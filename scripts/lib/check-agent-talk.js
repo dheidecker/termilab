@@ -343,7 +343,7 @@ async function seccionAgentTalk({ check, ROOT }) {
 
     await check('AT13 la respuesta desde la pantalla: sin eco, sin caja de entrada ni spinner (Claude, Codex, eco re-envuelto, pegado colapsado)', () => {
       const out = path.join(tmp, 'talk-text.cjs');
-      execFileSync(path.join(ROOT, 'node_modules', '.bin', 'esbuild'), [
+      execFileSync(require('./esbuild-bin')(ROOT), [
         path.join(ROOT, 'src', 'components', 'Terminal', 'agentTalkText.js'),
         '--bundle', '--platform=node', '--format=cjs', `--outfile=${out}`, '--log-level=error',
       ], { stdio: 'pipe' });
@@ -437,7 +437,7 @@ async function seccionAgentTalk({ check, ROOT }) {
     /* agentRules.js / agentTalkText.js empaquetados (ESM del renderer) */
     const bundle = (file, name) => {
       const out = path.join(tmp, name);
-      execFileSync(path.join(ROOT, 'node_modules', '.bin', 'esbuild'), [
+      execFileSync(require('./esbuild-bin')(ROOT), [
         path.join(ROOT, 'src', 'components', 'Terminal', file),
         '--bundle', '--platform=node', '--format=cjs', `--outfile=${out}`, '--log-level=error',
       ], { stdio: 'pipe' });

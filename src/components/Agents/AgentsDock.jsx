@@ -430,7 +430,7 @@ export default function AgentsDock({ onClose }) {
             </React.Fragment>
           )) : rows.map(renderRow)}
           {bgGroup}
-          <Conversations focusRow={rows.find(r => r.self !== false && r.tabId === focusId) || null} now={now} />
+          <Conversations focusRow={rows.find(r => r.self !== false && r.tabId === focusId) || null} now={now} rows={rows} onOpen={open} onReopen={reopenBg} />
         </ul>
       )}
       {bgMenuRow && (

@@ -20,6 +20,7 @@ const workspaceService = require('./services/workspace-service');
 const backgroundSessions = require('./services/background-sessions');
 const uploadService = require('./services/upload-service');
 const claudeHistory = require('./services/claude-history');
+const shellMemory = require('./services/shell-memory');
 const openPathService = require('./services/open-path-service');
 const cliInstallService = require('./services/cli-install-service');
 const agentService = require('./agent/agent-service');
@@ -699,6 +700,14 @@ function registerIpcHandlers(mainWindow) {
     return await claudeHistory.list(target, { fresh: !!(opts && opts.fresh) });
   }));
 
+  /* Where a conversation of this computer is open now (Windows; null elsewhere
+     or when it is not): {sessionId} a tab, {keeperId} a background session,
+     {} another program */
+  ipcMain.handle('claude-history:where', wrapHandler(async (event, id) => {
+    const at = await shellMemory.whereIs(id, () => localShellService.runningShells());
+    return at && { sessionId: at.shell?.sessionId || null, keeperId: at.shell?.keeperId || null };
+  }));
+
   ipcMain.handle('attach:save-local', wrapHandler(async (event, items) => {
     return await uploadService.saveLocal(items);
   }));
@@ -933,14 +942,20 @@ function registerIpcHandlers(mainWindow) {
 
   // ─── Local Shell Handlers ──────────────────────────────
 
-  /* options.sessionKey (the tab's stable key): on Linux the shell is a kept
-     session (local-keeper.js) when "Keep sessions alive" is on.
-     → { sessionId, kept, notice } */
+  /* options.sessionKey (the tab's stable key): on Linux and Windows the shell is a
+     kept session (local-keeper.js, win-keeper.js) when "Keep sessions alive" is on.
+     → { sessionId, kept, notice, existed? } */
   ipcMain.handle('local:spawn', wrapHandler(async (event, options) => {
     const sessionId = await localShellService.spawn(options, event.sender);
     /* Spawned at the pane's size: a viewer's resize is not "the first size" */
     windowRegistry.noteSize(sessionId, options && options.cols, options && options.rows);
     return { sessionId, ...localShellService.spawnInfo(sessionId) };
+  }));
+
+  /* The offer to resume a restored tab's Claude conversation was dismissed */
+  ipcMain.handle('local:resume-forget', wrapHandler(async (event, sessionKey) => {
+    shellMemory.forget(String(sessionKey || ''));
+    return true;
   }));
 
   /* Local session keeper: same shapes as the ssh:keeper-* channels */
@@ -1344,7 +1359,7 @@ function removeIpcHandlers() {
     'store:get-port-forwards', 'store:save-port-forward', 'store:delete-port-forward',
     'app:get-settings', 'app:save-settings',
     'port-forward:start', 'port-forward:stop', 'port-forward:status',
-    'local:spawn', 'local:kill',
+    'local:spawn', 'local:kill', 'local:resume-forget',
     'local:keeper-foreground', 'local:keeper-end', 'local:keeper-list', 'local:keeper-kill',
     'dialog:open-file', 'dialog:save-file',
     'window:is-maximized',

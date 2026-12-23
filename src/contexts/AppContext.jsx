@@ -1170,9 +1170,14 @@ export function AppProvider({ children }) {
     typeInTab: useCallback(async (tabId, text, { waitMs = 30000 } = {}) => {
       if (!hasApi()) return false;
       const t0 = Date.now();
+      let seen = false;
       for (;;) {
         const tab = stateRef.current.tabs.find(t => t.id === tabId);
-        if (!tab || tab.error) return false;
+        /* A tab opened by this same click is not in the state until the next
+           render: missing means closed only once it has been there */
+        if (tab) seen = true;
+        if (tab ? tab.error : (seen || Date.now() - t0 > 2000)) return false;
+        if (!tab) { await new Promise(r => setTimeout(r, 20)); continue; }
         if (tab.type === 'local-terminal' && tab.ptySessionId) { api().localShell.write(tab.ptySessionId, text); return true; }
         if (tab.type !== 'local-terminal' && tab.sessionId && !tab.connecting) { api().ssh.sendData(tab.sessionId, text); return true; }
         if (Date.now() - t0 > waitMs) return false;

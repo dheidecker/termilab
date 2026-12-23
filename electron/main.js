@@ -159,6 +159,14 @@ function createWindow(bounds = {}, { maximized = false } = {}) {
     confirmClose(win, event);
   });
 
+  /* Windows shutting down or logging off kills us without a before-quit:
+     save the workspace now, before the shells (and what runs in them) die */
+  if (process.platform === 'win32' && primaryInstance) {
+    const save = (fn) => { try { fn(); } catch (err) { console.error('[Main] Could not save the workspace:', err.message); } };
+    win.on('query-session-end', () => save(() => workspaceService.sessionEnding()));
+    win.on('session-end', () => save(() => workspaceService.quitFlushSync()));
+  }
+
   win.on('closed', () => {
     windows.delete(win);
   });

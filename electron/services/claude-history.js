@@ -127,7 +127,7 @@ function diskDecode(dir, root = '/') {
 }
 
 /** One row, or null (no user message: an empty or bridge-only session) */
-function makeRow({ dir, file, mtimeMs, size, head }, { decode = null } = {}) {
+function makeRow({ dir, file, mtimeMs, size, head }, { decode = null, platform = 'linux' } = {}) {
   if (!DIR_RE.test(dir) || !file.endsWith('.jsonl')) return null;
   const id = file.slice(0, -'.jsonl'.length);
   if (!ID_RE.test(id)) return null;
@@ -150,7 +150,7 @@ function makeRow({ dir, file, mtimeMs, size, head }, { decode = null } = {}) {
     size,
     preview: user,
     title,
-    command: resumeCommand(project, id),
+    command: resumeCommand(project, id, platform),
   };
 }
 
@@ -159,19 +159,67 @@ function makeRow({ dir, file, mtimeMs, size, head }, { decode = null } = {}) {
 /** Single-quoted for sh */
 const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-/** `cd '<project>' && claude --resume <id>`; null for an id or path we would not type */
-function resumeCommand(project, id) {
+/**
+ * `cd '<project>' && claude --resume <id>`; null for an id or path we would not type.
+ * platform 'win32' (a local terminal there is cmd.exe): `cd /d "<project>" && …`,
+ * since cmd takes single quotes as part of the name. A host over SSH is always sh.
+ */
+function resumeCommand(project, id, platform = 'linux') {
   if (!ID_RE.test(String(id || ''))) return null;
   const resume = `claude --resume ${id}`;
   if (!project) return resume;
   /* A control character in a path would be typed as keys (Enter, Ctrl-C…) */
   if (/[\u0000-\u001f\u007f]/.test(project)) return null;
+  if (platform === 'win32') {
+    /* No way to quote these at a cmd prompt (%VAR% expands inside quotes too);
+       and only a drive path: cmd cannot cd to \\\\server\\share */
+    if (/["%]/.test(project) || !/^[A-Za-z]:[\\/]/.test(project)) return null;
+    return `cd /d "${project}" && ${resume}`;
+  }
   return `cd ${sq(project)} && ${resume}`;
 }
 
 /* ── Local ── */
 
-async function listLocal({ home = os.homedir(), limit = LOCAL_LIMIT, decodeRoot = '/' } = {}) {
+/** The first and last bytes of a transcript, as text: what scanHead reads */
+async function readEnds(file, size) {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(HEAD_BYTES);
+    const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0);
+    /* + the last TAIL_BYTES, like the remote `tail -c` (whole file if smaller) */
+    const tail = Buffer.alloc(Math.min(TAIL_BYTES, size));
+    const t = await fh.read(tail, 0, tail.length, Math.max(0, size - TAIL_BYTES));
+    return `${buf.subarray(0, bytesRead).toString('utf-8')}\n${tail.subarray(0, t.bytesRead).toString('utf-8')}`;
+  } finally { await fh.close().catch(() => {}); }
+}
+
+/**
+ * The project conversation `id` belongs to (`claude --resume` must run there),
+ * or null. `cwd` = where its Claude Code was started: usually the project, but
+ * a conversation of another project can be resumed from anywhere.
+ */
+async function projectOf(id, cwd, claudeDir) {
+  const root = path.join(claudeDir, 'projects');
+  const sizeIn = async (dir) => {
+    try { return (await fs.promises.stat(path.join(root, dir, `${id}.jsonl`))).size; } catch (_) { return -1; }
+  };
+  if (await sizeIn(encodeProject(cwd)) >= 0) return cwd;
+  let dirs;
+  try { dirs = await fs.promises.readdir(root); } catch (_) { return null; }
+  for (const dir of dirs) {
+    const size = await sizeIn(dir);
+    if (size < 0) continue;
+    try {
+      const { cwds } = scanHead(await readEnds(path.join(root, dir, `${id}.jsonl`), size));
+      const project = cwds.map(unescapeRaw).find(c => encodeProject(c) === dir);
+      if (project) return project;
+    } catch (_) { /* unreadable */ }
+  }
+  return null;
+}
+
+async function listLocal({ home = os.homedir(), limit = LOCAL_LIMIT, decodeRoot = '/', platform = process.platform } = {}) {
   const root = path.join(home, '.claude', 'projects');
   let dirs;
   try { dirs = await fs.promises.readdir(root, { withFileTypes: true }); } catch (_) { return { rows: [], found: false }; }
@@ -199,17 +247,8 @@ async function listLocal({ home = os.homedir(), limit = LOCAL_LIMIT, decodeRoot 
   const rows = [];
   for (const f of newest) {
     let text = '';
-    let fh = null;
-    try {
-      fh = await fs.promises.open(path.join(root, f.dir, f.file), 'r');
-      const buf = Buffer.alloc(HEAD_BYTES);
-      const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0);
-      /* + the last TAIL_BYTES, like the remote `tail -c` (whole file if smaller) */
-      const tail = Buffer.alloc(Math.min(TAIL_BYTES, f.size));
-      const t = await fh.read(tail, 0, tail.length, Math.max(0, f.size - TAIL_BYTES));
-      text = `${buf.subarray(0, bytesRead).toString('utf-8')}\n${tail.subarray(0, t.bytesRead).toString('utf-8')}`;
-    } catch (_) { continue; } finally { if (fh) await fh.close().catch(() => {}); }
-    const row = makeRow({ ...f, head: scanHead(text) }, { decode });
+    try { text = await readEnds(path.join(root, f.dir, f.file), f.size); } catch (_) { continue; }
+    const row = makeRow({ ...f, head: scanHead(text) }, { decode, platform });
     if (row) rows.push(row);
   }
   return { rows, found: true };
@@ -355,6 +394,7 @@ module.exports.preview = preview;
 module.exports.makeRow = makeRow;
 module.exports.resumeCommand = resumeCommand;
 module.exports.encodeProject = encodeProject;
+module.exports.projectOf = projectOf;
 module.exports.diskDecode = diskDecode;
 module.exports.listLocal = listLocal;
 module.exports.listRemote = listRemote;
